@@ -1,0 +1,48 @@
+name: Build Android APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Descompactar project.zip (se existir)
+        run: |
+          if [ -f project.zip ]; then
+            (apt-get update -qq && apt-get install -y -qq unzip) >/dev/null 2>&1 || true
+            unzip -o -q project.zip
+            echo "project.zip descompactado"
+          fi
+          ls -la
+      - name: Preparar Android
+        run: |
+          mkdir -p ~/.local/share/godot/export_templates
+          for d in /root/.local/share/godot/export_templates/*; do
+            [ -d "$d" ] && cp -r "$d" ~/.local/share/godot/export_templates/ || true
+          done
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/lib/android-sdk}}"
+          JAVA="${JAVA_HOME:-$(dirname $(dirname $(readlink -f $(which java))))}"
+          echo "SDK=$SDK JAVA=$JAVA"
+          keytool -genkeypair -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          mkdir -p ~/.config/godot
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$SDK" "$JAVA" > ~/.config/godot/editor_settings-4.3.tres
+          cat ~/.config/godot/editor_settings-4.3.tres
+      - name: Importar projeto
+        run: godot --headless --verbose --import || true
+      - name: Exportar APK
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ github.workspace }}/debug.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          mkdir -p build
+          godot --headless --verbose --export-debug "Android" build/LastSurvivor.apk
+          ls -la build
+      - name: Publicar APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: LastSurvivor-APK
+          path: build/LastSurvivor.apk
